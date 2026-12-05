@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "emulators": "npx -y firebase-tools@latest emulators:start --project etopade-demo",
     "seed": "node scripts/seed-emulator.mjs",
-    "bootstrap": "node scripts/bootstrap-admin.mjs"
+    "bootstrap": "node scripts/bootstrap-admin.mjs",
+    "test:rules": "node --test rules/*.test.mjs"
   },
   "dependencies": {
     "firebase": "^13.2.0",
