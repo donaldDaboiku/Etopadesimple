@@ -63,9 +63,13 @@ function readStoredDraft(): BookingDraft {
   return draft
 }
 
-function applyPastorQuery(draft: BookingDraft) {
+function applyPastorQuery(draft: BookingDraft, availablePastors: { id: string }[] = pastors) {
   const requested = new URLSearchParams(window.location.search).get('pastor')
-  if (requested && pastors.some((pastor) => pastor.id === requested)) draft.pastorId = requested
+  if (requested && availablePastors.some((pastor) => pastor.id === requested)) {
+    draft.pastorId = requested
+  } else if (!availablePastors.some((pastor) => pastor.id === draft.pastorId)) {
+    draft.pastorId = availablePastors[0]?.id ?? ''
+  }
   return draft
 }
 
@@ -102,7 +106,8 @@ export function BookingPage() {
   const { ready, account, organisationId } = useStaffSession()
   const [session, setSession] = useState<SessionForm>(readSession)
   const [errors, setErrors] = useState<BookingErrors>({})
-  const [pastorOptions, setPastorOptions] = useState(pastors)
+  const [pastorOptions, setPastorOptions] = useState<{ id: string; name: string }[]>([])
+  const [pastorsLoaded, setPastorsLoaded] = useState(false)
   const [taken, setTaken] = useState<string[]>([])
   const [schedules, setSchedules] = useState<Record<string, WeekSchedule>>({})
   const [serviceError, setServiceError] = useState('')
@@ -122,17 +127,49 @@ export function BookingPage() {
 
   useEffect(() => {
     if (!ready) return
+    let active = true
     listPastors(organisationId)
       .then((rows) => {
-        if (rows.length > 0 || organisationId !== 'grace') setPastorOptions(rows)
+        if (!active) return
+        const resolved = rows.length === 0 && organisationId === 'grace' ? pastors : rows
+        setPastorOptions(resolved)
+        setPastorsLoaded(true)
+        setSession((current) => {
+          const requested = new URLSearchParams(window.location.search).get('pastor')
+          const validRequested = requested && resolved.some((item) => item.id === requested) ? requested : null
+          const currentValid = resolved.some((item) => item.id === current.draft.pastorId)
+          const nextPastorId = validRequested ?? (currentValid ? current.draft.pastorId : resolved[0]?.id ?? '')
+          if (nextPastorId === current.draft.pastorId) return current
+          const next = {
+            ...current,
+            draft: { ...current.draft, pastorId: nextPastorId, slot: '' },
+          }
+          storeSession(next)
+          return next
+        })
       })
-      .catch(() => setServiceError(loadError))
+      .catch(() => {
+        if (!active) return
+        setPastorsLoaded(true)
+        setServiceError(loadError)
+      })
     listOpenSlotKeys(organisationId)
-      .then(setTaken)
-      .catch(() => setServiceError(loadError))
+      .then((keys) => {
+        if (active) setTaken(keys)
+      })
+      .catch(() => {
+        if (active) setServiceError(loadError)
+      })
     listSchedules(organisationId)
-      .then(setSchedules)
-      .catch(() => setServiceError(loadError))
+      .then((map) => {
+        if (active) setSchedules(map)
+      })
+      .catch(() => {
+        if (active) setServiceError(loadError)
+      })
+    return () => {
+      active = false
+    }
   }, [ready, organisationId])
 
   function saveSession(next: SessionForm) {
@@ -175,7 +212,7 @@ export function BookingPage() {
   }
 
   function startAnother() {
-    saveSession({ draft: applyPastorQuery(emptyBooking()), confirmation: null, notice: '' })
+    saveSession({ draft: applyPastorQuery(emptyBooking(), pastorOptions), confirmation: null, notice: '' })
     setErrors({})
     setServiceError('')
   }
@@ -291,12 +328,22 @@ export function BookingPage() {
             <legend>1. Who and why</legend>
             <div className="field-grid">
               <Field id="field-pastorId" label="Pastor" error={errors.pastorId}>
-                <select value={draft.pastorId} onChange={(event) => choosePastor(event.target.value)}>
-                  {pastorOptions.map((pastor) => (
-                    <option key={pastor.id} value={pastor.id}>
-                      {pastor.name}
-                    </option>
-                  ))}
+                <select
+                  value={draft.pastorId}
+                  disabled={!pastorsLoaded || pastorOptions.length === 0}
+                  onChange={(event) => choosePastor(event.target.value)}
+                >
+                  {!pastorsLoaded ? (
+                    <option value="">Loading pastors...</option>
+                  ) : pastorOptions.length === 0 ? (
+                    <option value="">No pastors available</option>
+                  ) : (
+                    pastorOptions.map((pastor) => (
+                      <option key={pastor.id} value={pastor.id}>
+                        {pastor.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </Field>
               <Field id="field-appointmentTypeId" label="Purpose" error={errors.appointmentTypeId}>
@@ -478,7 +525,7 @@ export function BookingPage() {
             <button type="button" className="secondary-button" onClick={saveDraft}>
               Save draft
             </button>
-            <button type="submit" className="primary-button" disabled={saving}>
+            <button type="submit" className="primary-button" disabled={saving || !pastorsLoaded || pastorOptions.length === 0}>
               {saving ? 'Sending...' : 'Submit request'}
             </button>
           </div>

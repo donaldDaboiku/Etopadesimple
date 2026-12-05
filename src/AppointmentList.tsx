@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { BookingRecord } from './bookings'
+import { bookingCalendarDate, bookingDateAndSlot, type BookingRecord } from './bookings'
 import { formatLongDate, formatTime } from './format'
-import { appointmentTypes, formatIsoDate } from './validation'
+import { appointmentTypes } from './validation'
 
 const statusLabels: Record<BookingRecord['status'], string> = {
   pending: 'Pending',
@@ -13,10 +13,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 type AppointmentFilter = 'pending' | 'confirmed' | 'declined' | 'all'
 
-function clock(iso: string) {
-  const when = new Date(iso)
-  const slot = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
-  return { when, label: `${formatLongDate(formatIsoDate(when))} at ${formatTime(slot)}` }
+function clock(record: BookingRecord) {
+  const { date, slot } = bookingDateAndSlot(record)
+  const when = bookingCalendarDate(record)
+  return { when, label: `${formatLongDate(date)} at ${formatTime(slot)}` }
 }
 
 export function AppointmentList({
@@ -94,7 +94,7 @@ export function AppointmentList({
           </article>
         ) : (
           visible.map((record) => {
-            const details = clock(record.scheduled_for)
+            const details = clock(record)
             const category = appointmentTypes.find((item) => item.id === record.appointment_type_id)?.name ?? 'Appointment'
             const pastor = pastorNames.find((item) => item.id === record.pastor_id)?.name
             const saving = savingId === record.id

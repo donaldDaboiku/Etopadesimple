@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addBooking, bookingsVisibleTo, countBookings, decideBooking, type BookingRecord } from './bookings.ts'
+import {
+  addBooking,
+  bookingDateAndSlot,
+  bookingsVisibleTo,
+  countBookings,
+  decideBooking,
+  describeBooking,
+  type BookingRecord,
+} from './bookings.ts'
 import { emptyBooking } from './validation.ts'
 
 function draft() {
@@ -79,4 +87,18 @@ test('a pastor confirms only their own pending request', () => {
   if ('error' in declined) return
   const reopened = addBooking(declined.records, draft())
   assert.ok(!('error' in reopened))
+})
+
+test('bookingDateAndSlot and describeBooking prefer canonical date and slot over local timezone', () => {
+  const saved = addBooking([], draft(), new Date(2026, 10, 3, 8, 0, 0))
+  assert.ok(!('error' in saved))
+  if ('error' in saved) return
+  const shifted: BookingRecord = {
+    ...saved.record,
+    date: '2026-11-11',
+    slot: '09:00',
+    scheduled_for: '2026-11-10T23:00:00.000Z',
+  }
+  assert.deepEqual(bookingDateAndSlot(shifted), { date: '2026-11-11', slot: '09:00' })
+  assert.equal(describeBooking(shifted).when, '2026-11-11 at 09:00')
 })

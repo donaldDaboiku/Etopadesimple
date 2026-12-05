@@ -16,8 +16,8 @@ if (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HO
   console.error('Unset the emulator hosts before bootstrapping the cloud project.')
   process.exit(1)
 }
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 6 || name.length < 2) {
-  console.error('Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD. The password needs at least 6 characters.')
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || password.length < 8 || name.length < 2) {
+  console.error('Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD. The password needs at least 8 characters.')
   process.exit(1)
 }
 

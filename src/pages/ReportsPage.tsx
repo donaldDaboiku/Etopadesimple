@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react'
 import { reportView, roleLabels } from '../auth'
-import { bookingsVisibleTo, countBookings, describeBooking, type BookingRecord } from '../bookings'
+import { bookingDateAndSlot, bookingsVisibleTo, countBookings, describeBooking, type BookingRecord } from '../bookings'
 import { listAudits, listBookings, listPastors, type AuditItem } from '../churchApi'
 import { formatLongDate, formatTime, initials } from '../format'
 import { auditText, pastorTallies, statusCounts } from '../reports'
 import { AppLink } from '../AppLink'
 import { NoticeList } from '../NoticeList'
 import { useStaffSession } from '../useStaffSession'
-import { formatIsoDate } from '../validation'
 
-function appointmentWhen(iso: string) {
-  const when = new Date(iso)
-  const slot = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
-  return `${formatLongDate(formatIsoDate(when))} at ${formatTime(slot)}`
+function appointmentWhen(record: BookingRecord) {
+  const { date, slot } = bookingDateAndSlot(record)
+  return `${formatLongDate(date)} at ${formatTime(slot)}`
 }
 
 export function ReportsPage() {
@@ -53,7 +51,7 @@ export function ReportsPage() {
   const mine = bookingsVisibleTo(records, account.role, account.pastorId)
   const counts = statusCounts(mine)
   const tallies = view === 'church' ? pastorTallies(mine, pastorNames) : []
-  const recent = [...mine].reverse().slice(0, 8)
+  const recent = [...mine].sort((left, right) => right.created_at.localeCompare(left.created_at)).slice(0, 8)
   const metrics = [
     { label: 'Pending', value: String(counts.pending), tone: 'gold' },
     { label: 'Confirmed', value: String(counts.confirmed), tone: 'green' },
@@ -129,7 +127,7 @@ export function ReportsPage() {
                   <div className="data-main">
                     <strong>{record.visitor_name}</strong>
                     <span>
-                      {record.booking_reference} · {details.pastor} · {appointmentWhen(record.scheduled_for)}
+                      {record.booking_reference} · {details.pastor} · {appointmentWhen(record)}
                     </span>
                   </div>
                   <span className={`badge badge-${record.status}`}>{record.status}</span>

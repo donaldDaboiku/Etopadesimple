@@ -22,6 +22,6 @@ export function validateStaffInvite(invite: StaffInvite): StaffInviteErrors {
   if (invite.role !== 'pastor' && invite.role !== 'secretary' && invite.role !== 'church_admin') {
     errors.role = 'Choose pastor, secretary, or church admin.'
   }
-  if (invite.password.trim().length < 6) errors.password = 'Use at least 6 characters.'
+  if (invite.password.trim().length < 8) errors.password = 'Use at least 8 characters.'
   return errors
 }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import { AppLink } from './AppLink'
+import { ErrorBoundary } from './ErrorBoundary'
 import { initials } from './format'
 import { MissingPage } from './pages/MissingPage'
 import { OverviewPage } from './pages/OverviewPage'
@@ -125,9 +126,11 @@ function App() {
       ) : null}
 
       <main id="main" className="page" tabIndex={-1}>
-        <Suspense fallback={<p className="auth-copy">Loading...</p>}>
-          {destination ? <p className="auth-copy">Loading...</p> : Page ? <Page /> : <MissingPage />}
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={<p className="auth-copy">Loading...</p>}>
+            {destination ? <p className="auth-copy">Loading...</p> : Page ? <Page /> : <MissingPage />}
+          </Suspense>
+        </ErrorBoundary>
       </main>
       <footer className="site-footer">
         <span>© 2026 ETOPADE</span>

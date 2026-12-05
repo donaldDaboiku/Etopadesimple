@@ -14,6 +14,8 @@ export type BookingRecord = {
   visitor_phone: string | null
   contact_method: string
   meeting_mode: string
+  date?: string
+  slot?: string
   scheduled_for: string
   status: 'pending' | 'confirmed' | 'declined'
   notes: string | null
@@ -31,10 +33,24 @@ export function holdDocumentId(pastorId: string, date: string, slot: string) {
   return `${pastorId}_${date}_${slot.replace(':', '-')}`
 }
 
-export function slotKeyFromRecord(record: BookingRecord) {
+export function bookingDateAndSlot(record: Pick<BookingRecord, 'date' | 'slot' | 'scheduled_for'>) {
+  if (record.date && record.slot) return { date: record.date, slot: record.slot }
   const when = new Date(record.scheduled_for)
   const slot = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
-  return slotKey(record.pastor_id, formatIsoDate(when), slot)
+  return { date: formatIsoDate(when), slot }
+}
+
+export function bookingCalendarDate(record: Pick<BookingRecord, 'date' | 'scheduled_for'>) {
+  if (record.date && /^\d{4}-\d{2}-\d{2}$/.test(record.date)) {
+    const [year, month, day] = record.date.split('-').map(Number)
+    return new Date(year, month - 1, day)
+  }
+  return new Date(record.scheduled_for)
+}
+
+export function slotKeyFromRecord(record: BookingRecord) {
+  const { date, slot } = bookingDateAndSlot(record)
+  return slotKey(record.pastor_id, date, slot)
 }
 
 export function activeSlotKeys(records: BookingRecord[]) {
@@ -76,6 +92,8 @@ export function buildBooking(draft: BookingDraft, now = new Date()): BookingReco
     contact_method: draft.contactMethod,
     meeting_mode: draft.meetingMode,
     scheduled_for: scheduledFor(draft.date, draft.slot),
+    date: draft.date,
+    slot: draft.slot,
     status: 'pending',
     notes: notes || null,
     booking_reference: bookingReference(),
@@ -90,12 +108,11 @@ export function addBooking(records: BookingRecord[], draft: BookingDraft, now = 
 }
 
 export function describeBooking(record: BookingRecord, pastorNames: { id: string; name: string }[] = pastors) {
-  const when = new Date(record.scheduled_for)
+  const { date, slot } = bookingDateAndSlot(record)
   const pastor = pastorNames.find((item) => item.id === record.pastor_id)?.name ?? 'Pastor'
-  const slot = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
   return {
     pastor,
-    when: `${formatIsoDate(when)} at ${slot}`,
+    when: `${date} at ${slot}`,
   }
 }
 
@@ -116,6 +133,6 @@ export function countBookings(records: BookingRecord[], pastorId?: string | null
   return {
     total: rows.length,
     pending: rows.filter((record) => record.status === 'pending').length,
-    today: rows.filter((record) => formatIsoDate(new Date(record.scheduled_for)) === today).length,
+    today: rows.filter((record) => bookingDateAndSlot(record).date === today).length,
   }
 }

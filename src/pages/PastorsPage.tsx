@@ -7,14 +7,25 @@ import { pastors as fallbackPastors } from '../validation'
 
 export function PastorsPage() {
   const { ready, organisationId } = useStaffSession()
-  const [pastors, setPastors] = useState(fallbackPastors)
+  const [pastors, setPastors] = useState<{ id: string; name: string }[]>([])
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
     if (!ready) return
+    let active = true
     listPastors(organisationId)
       .then((rows) => {
-        if (rows.length > 0 || organisationId !== 'grace') setPastors(rows)
+        if (!active) return
+        setPastors(rows.length === 0 && organisationId === 'grace' ? fallbackPastors : rows)
+        setLoaded(true)
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!active) return
+        if (organisationId === 'grace') setPastors(fallbackPastors)
+        setLoaded(true)
+      })
+    return () => {
+      active = false
+    }
   }, [ready, organisationId])
 
   return (
@@ -24,27 +35,35 @@ export function PastorsPage() {
         <h1>Pastors</h1>
         <p className="auth-copy">Choose someone to meet, then request a time that is still open.</p>
       </header>
-      <div className="pastor-grid">
-        {pastors.map((pastor) => (
-          <article key={pastor.id} className="pastor-card card">
-            <span className="avatar" aria-hidden="true">
-              {initials(pastor.name)}
-            </span>
-            <h2>{pastor.name}</h2>
-            <p>Prayer, counselling, and pastoral visits.</p>
-            <AppLink
-              className="secondary-button"
-              to={
-                organisationId === 'grace'
-                  ? `/booking?pastor=${pastor.id}`
-                  : `/booking?pastor=${pastor.id}&org=${organisationId}`
-              }
-            >
-              Request a time
-            </AppLink>
-          </article>
-        ))}
-      </div>
+      {!loaded ? (
+        <p className="auth-copy">Loading pastors...</p>
+      ) : pastors.length === 0 ? (
+        <section className="card login-card">
+          <p className="auth-copy">No pastors are listed for this church yet.</p>
+        </section>
+      ) : (
+        <div className="pastor-grid">
+          {pastors.map((pastor) => (
+            <article key={pastor.id} className="pastor-card card">
+              <span className="avatar" aria-hidden="true">
+                {initials(pastor.name)}
+              </span>
+              <h2>{pastor.name}</h2>
+              <p>Prayer, counselling, and pastoral visits.</p>
+              <AppLink
+                className="secondary-button"
+                to={
+                  organisationId === 'grace'
+                    ? `/booking?pastor=${pastor.id}`
+                    : `/booking?pastor=${pastor.id}&org=${organisationId}`
+                }
+              >
+                Request a time
+              </AppLink>
+            </article>
+          ))}
+        </div>
+      )}
     </>
   )
 }

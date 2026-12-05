@@ -41,7 +41,7 @@ export function validateChurchSignup(input: ChurchSignup): ChurchSignupErrors {
   if (churchName.length < 2 || churchName.length > 120) errors.churchName = 'Enter the church name.'
   if (adminName.length < 2 || adminName.length > 120) errors.adminName = 'Enter your name.'
   if (!emailPattern.test(email) || email.length > 254) errors.email = 'Enter a valid email address.'
-  if (input.password.trim().length < 6) errors.password = 'Use at least 6 characters.'
+  if (input.password.trim().length < 8) errors.password = 'Use at least 8 characters.'
   if (input.password !== input.confirmPassword) errors.confirmPassword = 'Those passwords do not match.'
   return errors
 }

@@ -16,10 +16,10 @@ const knownPaths = new Set(Object.keys(titles))
 const rolePaths: Record<string, readonly string[]> = {
   pastor: ['/dashboard', '/requests', '/settings', '/reports'],
   assistant_pastor: ['/dashboard', '/requests', '/settings', '/reports'],
-  secretary: ['/dashboard', '/booking', '/reports'],
-  church_admin: ['/dashboard', '/admin', '/reports'],
-  super_admin: ['/dashboard', '/admin', '/reports'],
-  read_only_staff: ['/dashboard'],
+  secretary: ['/dashboard', '/booking', '/reports', '/settings'],
+  church_admin: ['/dashboard', '/admin', '/reports', '/settings'],
+  super_admin: ['/dashboard', '/admin', '/reports', '/settings'],
+  read_only_staff: ['/dashboard', '/settings'],
 }
 
 export type HeaderLink = { href: string; label: string }
@@ -32,14 +32,25 @@ export function headerLinks(role: string | null | undefined): HeaderLink[] {
       { href: '/settings', label: 'Settings' },
     ]
   }
-  if (role === 'secretary') return [{ href: '/dashboard', label: 'Dashboard' }]
+  if (role === 'secretary') {
+    return [
+      { href: '/dashboard', label: 'Dashboard' },
+      { href: '/settings', label: 'Settings' },
+    ]
+  }
   if (role === 'church_admin' || role === 'super_admin') {
     return [
       { href: '/dashboard', label: 'Dashboard' },
       { href: '/admin', label: 'Admin' },
+      { href: '/settings', label: 'Settings' },
     ]
   }
-  if (role) return [{ href: '/dashboard', label: 'Dashboard' }]
+  if (role) {
+    return [
+      { href: '/dashboard', label: 'Dashboard' },
+      { href: '/settings', label: 'Settings' },
+    ]
+  }
   return [
     { href: '/', label: 'Overview' },
     { href: '/booking', label: 'Booking' },

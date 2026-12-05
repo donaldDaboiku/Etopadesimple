@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { isChurchAdmin, roleLabels } from '../auth'
 import { Field } from '../Field'
-import { createStaff, listOrganisations, listStaff, type DirectoryMember, type OrganisationSummary } from '../churchApi'
+import { createStaff, listOrganisations, listStaff, setStaffStatus, type DirectoryMember, type OrganisationSummary } from '../churchApi'
 import { initials } from '../format'
 import { AppLink } from '../AppLink'
 import { openOrganisation, useStaffSession } from '../useStaffSession'
@@ -19,6 +19,7 @@ export function AdminPage() {
   const [notice, setNotice] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [updatingEmail, setUpdatingEmail] = useState('')
 
   useEffect(() => {
     if (!account || !isChurchAdmin(account.role)) return
@@ -70,6 +71,22 @@ export function AdminPage() {
       setStaff(await listStaff(organisationId))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function toggleStatus(person: DirectoryMember) {
+    setErrors({})
+    setNotice('')
+    setUpdatingEmail(person.email)
+    const nextStatus = person.status === 'disabled' ? 'active' : 'disabled'
+    try {
+      await setStaffStatus(organisationId, person.email, nextStatus, person.pastorId)
+      setStaff(await listStaff(organisationId))
+      setNotice(nextStatus === 'disabled' ? `${person.name} was disabled.` : `${person.name} is active again.`)
+    } catch {
+      setErrors({ form: 'That staff status could not be updated.' })
+    } finally {
+      setUpdatingEmail('')
     }
   }
 
@@ -176,19 +193,32 @@ export function AdminPage() {
             <p className="auth-copy">No one has been added yet.</p>
           ) : (
             <ul className="data-list">
-              {staff.map((person) => (
-                <li key={person.email}>
-                  <span className="avatar" aria-hidden="true">
-                    {initials(person.name)}
-                  </span>
-                  <div className="data-main">
-                    <strong>{person.name}</strong>
-                    <span>{person.email}</span>
-                  </div>
-                  <span className="badge badge-role">{roleLabels[person.role]}</span>
-                  <span className="badge">{person.status}</span>
-                </li>
-              ))}
+              {staff.map((person) => {
+                const canToggle = account.email !== person.email && person.role !== 'super_admin' && person.status !== 'invited'
+                return (
+                  <li key={person.email}>
+                    <span className="avatar" aria-hidden="true">
+                      {initials(person.name)}
+                    </span>
+                    <div className="data-main">
+                      <strong>{person.name}</strong>
+                      <span>{person.email}</span>
+                    </div>
+                    <span className="badge badge-role">{roleLabels[person.role]}</span>
+                    <span className="badge">{person.status}</span>
+                    {canToggle ? (
+                      <button
+                        type="button"
+                        className="secondary-button btn-sm"
+                        disabled={updatingEmail === person.email}
+                        onClick={() => void toggleStatus(person)}
+                      >
+                        {person.status === 'disabled' ? 'Activate' : 'Disable'}
+                      </button>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </section>

@@ -1,10 +1,11 @@
 import type { User } from 'firebase/auth'
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -16,7 +17,7 @@ import {
 } from 'firebase/firestore'
 import type { StaffAccount, StaffRole } from './auth.ts'
 import { isStaffRole } from './auth.ts'
-import { BRANCH_ID, buildBooking, holdDocumentId, ORGANISATION_ID, type BookingRecord } from './bookings.ts'
+import { BRANCH_ID, buildBooking, holdDocumentId, type BookingRecord } from './bookings.ts'
 import { auth, createPasswordAccount, db, deleteSignedInUser, signOutStaff, signUpWithPassword } from './firebaseApp.ts'
 import { noticeDocumentId, type NoticeKind, type NoticeScope } from './notices.ts'
 import { auditDocumentId, type AuditAction } from './reports.ts'
@@ -31,7 +32,7 @@ import {
   type ChurchSignup,
 } from './signup.ts'
 import { defaultSchedule, normalizeSchedule, scheduleError, slotsOn, type WeekSchedule } from './availability.ts'
-import type { BookingDraft } from './validation.ts'
+import { formatIsoDate, type BookingDraft } from './validation.ts'
 
 export const CHURCH_ID = GRACE_CHURCH_ID
 
@@ -39,12 +40,12 @@ function churchCollection(orgId: string, name: string) {
   return collection(db, 'organisations', orgId, name)
 }
 
-function toRecord(id: string, data: Record<string, unknown>): BookingRecord {
+function toRecord(orgId: string, id: string, data: Record<string, unknown>): BookingRecord {
   const scheduled = data.scheduledFor instanceof Timestamp ? data.scheduledFor.toDate() : new Date()
   const created = data.createdAt instanceof Timestamp ? data.createdAt.toDate() : scheduled
   return {
     id,
-    organisation_id: ORGANISATION_ID,
+    organisation_id: orgId,
     branch_id: BRANCH_ID,
     pastor_id: String(data.pastorId ?? ''),
     appointment_type_id: String(data.appointmentTypeId ?? ''),
@@ -53,6 +54,8 @@ function toRecord(id: string, data: Record<string, unknown>): BookingRecord {
     visitor_phone: typeof data.visitorPhone === 'string' ? data.visitorPhone : null,
     contact_method: String(data.contactMethod ?? 'email'),
     meeting_mode: String(data.meetingMode ?? 'physical'),
+    date: typeof data.date === 'string' ? data.date : undefined,
+    slot: typeof data.slot === 'string' ? data.slot : undefined,
     scheduled_for: scheduled.toISOString(),
     status: data.status === 'confirmed' || data.status === 'declined' ? data.status : 'pending',
     notes: typeof data.notes === 'string' ? data.notes : null,
@@ -97,7 +100,8 @@ export async function saveSchedule(
 }
 
 export async function listOpenSlotKeys(orgId: string) {
-  const snap = await getDocs(churchCollection(orgId, 'slotHolds'))
+  const today = formatIsoDate(new Date())
+  const snap = await getDocs(query(churchCollection(orgId, 'slotHolds'), where('date', '>=', today)))
   return snap.docs
     .filter((item) => item.data().status === 'pending' || item.data().status === 'confirmed')
     .map((item) => {
@@ -109,8 +113,10 @@ export async function listOpenSlotKeys(orgId: string) {
 // Standard where() rather than a Firestore pipeline: these screens need one equality filter, and the local emulator serves that API.
 export async function listBookings(orgId: string, pastorId: string | null) {
   const bookings = churchCollection(orgId, 'bookings')
-  const snap = pastorId ? await getDocs(query(bookings, where('pastorId', '==', pastorId))) : await getDocs(bookings)
-  return snap.docs.map((item) => toRecord(item.id, item.data()))
+  const snap = pastorId
+    ? await getDocs(query(bookings, where('pastorId', '==', pastorId), orderBy('createdAt', 'desc'), limit(200)))
+    : await getDocs(query(bookings, orderBy('createdAt', 'desc'), limit(200)))
+  return snap.docs.map((item) => toRecord(orgId, item.id, item.data()))
 }
 
 export type NoticeItem = {
@@ -152,8 +158,8 @@ async function writeNotice(input: {
 export async function listNotices(orgId: string, pastorId: string | null) {
   const notices = churchCollection(orgId, 'notices')
   const snap = pastorId
-    ? await getDocs(query(notices, where('pastorId', '==', pastorId)))
-    : await getDocs(query(notices, where('scope', '==', 'office')))
+    ? await getDocs(query(notices, where('pastorId', '==', pastorId), orderBy('createdAt', 'desc'), limit(50)))
+    : await getDocs(query(notices, where('scope', '==', 'office'), orderBy('createdAt', 'desc'), limit(50)))
   return snap.docs
     .map((item) => {
       const data = item.data()
@@ -213,7 +219,9 @@ async function writeAudit(input: {
 
 export async function listAudits(orgId: string, pastorId: string | null) {
   const audits = churchCollection(orgId, 'audits')
-  const snap = pastorId ? await getDocs(query(audits, where('pastorId', '==', pastorId))) : await getDocs(audits)
+  const snap = pastorId
+    ? await getDocs(query(audits, where('pastorId', '==', pastorId), orderBy('createdAt', 'desc'), limit(100)))
+    : await getDocs(query(audits, orderBy('createdAt', 'desc'), limit(100)))
   return snap.docs
     .map((item) => {
       const data = item.data()
@@ -257,29 +265,28 @@ export async function createBooking(orgId: string, draft: BookingDraft) {
         status: 'pending',
         bookingId: record.id,
       })
+      transaction.set(bookingRef, {
+        pastorId: record.pastor_id,
+        appointmentTypeId: record.appointment_type_id,
+        visitorName: record.visitor_name,
+        visitorEmail: record.visitor_email,
+        visitorPhone: record.visitor_phone,
+        contactMethod: record.contact_method,
+        meetingMode: record.meeting_mode,
+        date: draft.date,
+        slot: draft.slot,
+        scheduledFor: Timestamp.fromDate(new Date(record.scheduled_for)),
+        status: 'pending',
+        notes: record.notes,
+        bookingReference: record.booking_reference,
+        createdAt: serverTimestamp(),
+        holdId,
+      })
     })
   } catch (error) {
     if (error instanceof Error && error.message === 'taken') return { error: 'taken' as const }
     throw error
   }
-
-  await setDoc(bookingRef, {
-    pastorId: record.pastor_id,
-    appointmentTypeId: record.appointment_type_id,
-    visitorName: record.visitor_name,
-    visitorEmail: record.visitor_email,
-    visitorPhone: record.visitor_phone,
-    contactMethod: record.contact_method,
-    meetingMode: record.meeting_mode,
-    date: draft.date,
-    slot: draft.slot,
-    scheduledFor: Timestamp.fromDate(new Date(record.scheduled_for)),
-    status: 'pending',
-    notes: record.notes,
-    bookingReference: record.booking_reference,
-    createdAt: serverTimestamp(),
-    holdId,
-  })
   const notice = {
     bookingId: record.id,
     pastorId: record.pastor_id,
@@ -303,15 +310,23 @@ export async function createBooking(orgId: string, draft: BookingDraft) {
 
 export async function decideRemote(orgId: string, bookingId: string, status: 'confirmed' | 'declined') {
   const bookingRef = doc(db, 'organisations', orgId, 'bookings', bookingId)
-  const snap = await getDoc(bookingRef)
-  const data = snap.exists() ? snap.data() : null
-  const holdId = data ? String(data.holdId ?? '') : ''
-  await updateDoc(bookingRef, { status })
-  if (holdId) {
-    const holdRef = doc(db, 'organisations', orgId, 'slotHolds', holdId)
-    if (status === 'confirmed') await updateDoc(holdRef, { status: 'confirmed' })
-    else await deleteDoc(holdRef)
-  }
+  const data = await runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(bookingRef)
+    if (!snap.exists()) return null
+    const existing = snap.data()
+    if (existing.status !== 'pending') {
+      throw new Error('This booking has already been decided.')
+    }
+    const holdId = String(existing.holdId ?? '')
+    const holdRef = holdId ? doc(db, 'organisations', orgId, 'slotHolds', holdId) : null
+    const holdSnap = holdRef ? await transaction.get(holdRef) : null
+    transaction.update(bookingRef, { status })
+    if (holdRef && holdSnap?.exists()) {
+      if (status === 'confirmed') transaction.update(holdRef, { status: 'confirmed' })
+      else transaction.delete(holdRef)
+    }
+    return existing
+  })
   if (!data) return
   await writeNotice({
     orgId,
@@ -342,7 +357,9 @@ async function readMember(orgId: string, email: string, user: User): Promise<Sta
   if (!snap.exists()) return null
   const data = snap.data()
   if (!isStaffRole(data.role)) return null
+  if (data.status === 'disabled') return null
   if (data.uid == null) {
+    if (data.status !== 'invited') return null
     try {
       await updateDoc(memberRef, { uid: user.uid, status: 'active' })
     } catch {
@@ -359,13 +376,37 @@ async function readMember(orgId: string, email: string, user: User): Promise<Sta
   }
 }
 
-export async function updateOwnName(orgId: string, name: string): Promise<{ error: string } | { name: string }> {
+export async function updateOwnName(
+  orgId: string,
+  name: string,
+  pastorId?: string | null,
+): Promise<{ error: string } | { name: string }> {
   const clean = name.trim()
   if (clean.length < 2 || clean.length > 120) return { error: 'Enter your name.' }
   const email = auth.currentUser?.email ? staffEmailKey(auth.currentUser.email) : ''
   if (!email) return { error: 'Sign in again, then update your name.' }
-  await updateDoc(doc(db, 'organisations', orgId, 'members', email), { name: clean })
+  const batch = writeBatch(db)
+  batch.update(doc(db, 'organisations', orgId, 'members', email), { name: clean })
+  if (pastorId) {
+    batch.update(doc(db, 'organisations', orgId, 'pastors', pastorId), { name: clean })
+  }
+  await batch.commit()
   return { name: clean }
+}
+
+export async function setStaffStatus(
+  orgId: string,
+  email: string,
+  status: 'active' | 'disabled',
+  pastorId: string | null,
+) {
+  const key = staffEmailKey(email)
+  const batch = writeBatch(db)
+  batch.update(doc(db, 'organisations', orgId, 'members', key), { status })
+  if (pastorId) {
+    batch.update(doc(db, 'organisations', orgId, 'pastors', pastorId), { active: status === 'active' })
+  }
+  await batch.commit()
 }
 
 export async function loadAccount(user: User): Promise<StaffAccount | null> {
@@ -493,14 +534,14 @@ export async function createStaff(orgId: string, invite: StaffInvite) {
   // ponytail: two creates with the same password can both pass this read. The second member write is rejected by the rules; an extra pastor doc can remain. Upgrade path: reserve the member id before writing the pastor.
   if ((await getDoc(memberRef)).exists()) return { error: 'exists' as const }
   const pastorId = invite.role === 'pastor' ? crypto.randomUUID() : null
+  const batch = writeBatch(db)
   if (pastorId) {
-    await setDoc(doc(db, 'organisations', orgId, 'pastors', pastorId), {
+    batch.set(doc(db, 'organisations', orgId, 'pastors', pastorId), {
       name: invite.name.trim(),
       active: true,
     })
-    await setDoc(doc(db, 'organisations', orgId, 'availability', pastorId), defaultSchedule())
+    batch.set(doc(db, 'organisations', orgId, 'availability', pastorId), defaultSchedule())
   }
-  const batch = writeBatch(db)
   batch.set(memberRef, {
     email,
     name: invite.name.trim(),

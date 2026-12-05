@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { pastorDashboard } from '../auth'
 import { defaultSchedule, monthKey, shiftMonth, slotsOn, weekdayOf, WEEKDAY_LABELS, type WeekSchedule } from '../availability'
+import { bookingDateAndSlot } from '../bookings'
 import { listBookings, listSchedules, saveSchedule, updateOwnName } from '../churchApi'
 import { Field } from '../Field'
 import { changeOwnPassword } from '../firebaseApp'
@@ -15,7 +16,7 @@ function passwordProblem(error: unknown) {
   if (code === 'auth/wrong-password' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials') {
     return 'That current password is not correct.'
   }
-  if (code === 'auth/weak-password') return 'Use at least 6 characters.'
+  if (code === 'auth/weak-password') return 'Use at least 8 characters.'
   if (code === 'auth/requires-recent-login') return 'Sign in again, then change your password.'
   if (code === 'auth/too-many-requests') return 'Too many attempts. Wait a moment and try again.'
   return 'The password could not be changed.'
@@ -49,7 +50,7 @@ export function SettingsPage() {
     return { year: now.getFullYear(), month: now.getMonth() }
   })
 
-  const name = nameDraft ?? (account && pastorDashboard(account.role) ? account.name : '')
+  const name = nameDraft ?? (account ? account.name : '')
 
   useEffect(() => {
     if (!account?.pastorId || !pastorDashboard(account.role)) return
@@ -59,7 +60,7 @@ export function SettingsPage() {
       .catch(() => setHoursError('Hours could not be loaded.'))
     listBookings(organisationId, pastorId)
       .then((rows) =>
-        setBookedDates(new Set(rows.filter((record) => record.status !== 'declined').map((record) => formatIsoDate(new Date(record.scheduled_for))))),
+        setBookedDates(new Set(rows.filter((record) => record.status !== 'declined').map((record) => bookingDateAndSlot(record).date))),
       )
       .catch(() => setHoursError('Hours could not be loaded.'))
   }, [account, organisationId])
@@ -77,17 +78,8 @@ export function SettingsPage() {
       </section>
     )
   }
-  if (!pastorDashboard(account.role)) {
-    return (
-      <section className="card login-card">
-        <p className="eyebrow">Pastor</p>
-        <h1>Settings</h1>
-        <p className="auth-copy">Hours, name, and password are on the pastor account.</p>
-      </section>
-    )
-  }
-
-  const pastorId = account.pastorId
+  const isPastor = pastorDashboard(account.role)
+  const pastorId = isPastor ? account.pastorId : null
 
   function toggleDay(day: number) {
     setSchedule((current) => {
@@ -146,7 +138,7 @@ export function SettingsPage() {
     setNameNotice('')
     setSavingName(true)
     try {
-      const saved = await updateOwnName(organisationId, name)
+      const saved = await updateOwnName(organisationId, name, pastorId)
       if ('error' in saved) {
         setNameError(saved.error)
         return
@@ -165,8 +157,8 @@ export function SettingsPage() {
     event.preventDefault()
     setPasswordError('')
     setPasswordNotice('')
-    if (nextPassword.length < 6) {
-      setPasswordError('Use at least 6 characters.')
+    if (nextPassword.length < 8) {
+      setPasswordError('Use at least 8 characters.')
       return
     }
     if (nextPassword !== confirmPassword) {
@@ -192,7 +184,9 @@ export function SettingsPage() {
       <header className="page-heading">
         <p className="eyebrow">Your account</p>
         <h1>Settings</h1>
-        <p className="auth-copy">Set the days you can meet, update your name, and change your password.</p>
+        <p className="auth-copy">
+          {isPastor ? 'Set the days you can meet, update your name, and change your password.' : 'Update your display name and change your password.'}
+        </p>
       </header>
       {pastorId && schedule ? (
         <details className="card hours-card" open>
@@ -266,6 +260,11 @@ export function SettingsPage() {
       ) : null}
       <form className="card stack-form" onSubmit={(event) => void saveName(event)}>
         <h2>Your name</h2>
+        {nameError ? (
+          <p className="form-banner error" role="alert">
+            {nameError}
+          </p>
+        ) : null}
         {nameNotice ? (
           <p className="form-banner success" role="status">
             {nameNotice}

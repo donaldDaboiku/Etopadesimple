@@ -6,25 +6,35 @@ import { auth } from './firebaseApp'
 import { isOrganisationId } from './signup'
 
 const OPEN_ORG_KEY = 'etopade.openOrg'
+const OPEN_ORG_EVENT = 'etopade-open-org'
+
+function readOpenOrg() {
+  try {
+    const chosen = sessionStorage.getItem(OPEN_ORG_KEY)
+    if (chosen && isOrganisationId(chosen)) return chosen
+  } catch {
+    // Private browsing can block storage. The home church still opens.
+  }
+  return ''
+}
 
 export function openOrganisation(orgId: string) {
   if (!isOrganisationId(orgId)) return
-  sessionStorage.setItem(OPEN_ORG_KEY, orgId)
-  window.dispatchEvent(new PopStateEvent('popstate'))
+  try {
+    sessionStorage.setItem(OPEN_ORG_KEY, orgId)
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+  window.dispatchEvent(new Event(OPEN_ORG_EVENT))
 }
 
 export function reloadStaffSession() {
   window.dispatchEvent(new Event('etopade-session'))
 }
 
-export function organisationFor(account: StaffAccount | null, search: string) {
+export function organisationFor(account: StaffAccount | null, search: string, openOrg = readOpenOrg()) {
   if (account?.role === 'super_admin') {
-    try {
-      const chosen = sessionStorage.getItem(OPEN_ORG_KEY)
-      if (chosen && isOrganisationId(chosen)) return chosen
-    } catch {
-      // Private browsing can block storage. The home church still opens.
-    }
+    if (openOrg && isOrganisationId(openOrg)) return openOrg
     return account.organisationId
   }
   if (account) return account.organisationId
@@ -37,15 +47,17 @@ export function useStaffSession() {
   const [ready, setReady] = useState(false)
   const [account, setAccount] = useState<StaffAccount | null>(null)
   const [search, setSearch] = useState(() => window.location.search)
-  const [opened, setOpened] = useState(0)
+  const [openOrg, setOpenOrg] = useState(readOpenOrg)
 
   useEffect(() => {
-    const sync = () => {
-      setSearch(window.location.search)
-      setOpened((value) => value + 1)
+    const syncPath = () => setSearch(window.location.search)
+    const syncOrg = () => setOpenOrg(readOpenOrg())
+    window.addEventListener('popstate', syncPath)
+    window.addEventListener(OPEN_ORG_EVENT, syncOrg)
+    return () => {
+      window.removeEventListener('popstate', syncPath)
+      window.removeEventListener(OPEN_ORG_EVENT, syncOrg)
     }
-    window.addEventListener('popstate', sync)
-    return () => window.removeEventListener('popstate', sync)
   }, [])
 
   useEffect(() => {
@@ -79,6 +91,6 @@ export function useStaffSession() {
     }
   }, [])
 
-  const organisationId = useMemo(() => organisationFor(account, search), [account, search, opened])
+  const organisationId = useMemo(() => organisationFor(account, search, openOrg), [account, search, openOrg])
   return { ready, account, organisationId }
 }

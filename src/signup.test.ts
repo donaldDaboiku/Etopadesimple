@@ -39,7 +39,7 @@ test('church signup checks the form and the first admin is never a super admin',
   )
   assert.equal(errors.adminName, 'Enter your name.')
   assert.equal(errors.email, 'Enter a valid email address.')
-  assert.equal(errors.password, 'Use at least 6 characters.')
+  assert.equal(errors.password, 'Use at least 8 characters.')
   assert.equal(errors.confirmPassword, 'Those passwords do not match.')
   assert.equal(JSON.stringify(errors).includes('other-secret'), false)
 

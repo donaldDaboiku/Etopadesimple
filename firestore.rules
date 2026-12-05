@@ -193,9 +193,9 @@ service cloud.firestore {
 
     function holdMatchesBooking(orgId, holdId) {
       return resource.data.bookingId is string
-        && exists(bookingPath(orgId, resource.data.bookingId))
-        && get(bookingPath(orgId, resource.data.bookingId)).data.holdId == holdId
-        && get(bookingPath(orgId, resource.data.bookingId)).data.pastorId == resource.data.pastorId;
+        && existsAfter(bookingPath(orgId, resource.data.bookingId))
+        && getAfter(bookingPath(orgId, resource.data.bookingId)).data.holdId == holdId
+        && getAfter(bookingPath(orgId, resource.data.bookingId)).data.pastorId == resource.data.pastorId;
     }
 
     function canRenameOwnProfile(orgId, emailKey) {
@@ -204,9 +204,17 @@ service cloud.firestore {
         && resource.data.status == 'active'
         && resource.data.uid == request.auth.uid
         && resource.data.email == emailId()
-        && resource.data.role in ['pastor', 'assistant_pastor']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
         && validName(request.resource.data.name)
+        && isValidMember(orgId, request.resource.data, emailKey);
+    }
+
+    function canManageMemberUpdate(orgId, emailKey) {
+      return managesChurch(orgId)
+        && emailKey != emailId()
+        && resource.data.role != 'super_admin'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'name'])
+        && request.resource.data.status in ['active', 'invited', 'disabled']
         && isValidMember(orgId, request.resource.data, emailKey);
     }
 
@@ -265,13 +273,15 @@ service cloud.firestore {
       return timestamp.date(int(parts[0]), int(parts[1]), int(parts[2])).dayOfWeek() - 1;
     }
 
+    function matchesSchedule(schedule, data) {
+      return data.slot in schedule.slots
+        && !(data.date in schedule.blockedDates)
+        && schedule.weekdays.hasAny([weekdayIndex(data.date)]);
+    }
+
     function slotFitsSchedule(orgId, data) {
       return !exists(availabilityPath(orgId, data.pastorId))
-        || (
-          data.slot in get(availabilityPath(orgId, data.pastorId)).data.slots
-          && !(data.date in get(availabilityPath(orgId, data.pastorId)).data.blockedDates)
-          && get(availabilityPath(orgId, data.pastorId)).data.weekdays.hasAny([weekdayIndex(data.date)])
-        );
+        || matchesSchedule(get(availabilityPath(orgId, data.pastorId)).data, data);
     }
 
     function isValidSchedule(data) {
@@ -347,12 +357,13 @@ service cloud.firestore {
         && validName(data.name)
         && data.role in ['super_admin', 'church_admin', 'pastor', 'assistant_pastor', 'secretary', 'read_only_staff']
         && (
-          (data.role in ['pastor', 'assistant_pastor'] && data.pastorId is string && exists(pastorPath(orgId, data.pastorId)))
+          (data.role in ['pastor', 'assistant_pastor'] && data.pastorId is string && existsAfter(pastorPath(orgId, data.pastorId)))
           || (!(data.role in ['pastor', 'assistant_pastor']) && data.pastorId == null)
         )
         && (
           (data.status == 'invited' && data.uid == null)
           || (data.status == 'active' && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128)
+          || (data.status == 'disabled' && (data.uid == null || (data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128)))
         );
     }
 
@@ -466,7 +477,7 @@ service cloud.firestore {
       match /availability/{pastorId} {
         allow read: if true;
         allow create, update: if isValidSchedule(request.resource.data)
-          && exists(pastorPath(orgId, pastorId))
+          && existsAfter(pastorPath(orgId, pastorId))
           && (
             (isPastorAccount(orgId) && memberData(orgId).pastorId == pastorId)
             || isAdmin(orgId)
@@ -478,27 +489,42 @@ service cloud.firestore {
       match /pastors/{pastorId} {
         allow read: if true;
         allow create: if managesChurch(orgId) && isValidPastor(request.resource.data) && request.resource.data.active == true;
-        allow update, delete: if false;
+        allow update: if isValidPastor(request.resource.data)
+          && (
+            managesChurch(orgId)
+            || (
+              isPastorAccount(orgId)
+              && memberData(orgId).pastorId == pastorId
+              && areImmutableFieldsUnchanged(['active'])
+            )
+          );
+        allow delete: if false;
       }
 
       match /slotHolds/{holdId} {
         allow read: if true;
         allow create: if isValidHold(orgId, request.resource.data)
           && request.resource.data.status == 'pending'
-          && holdId == request.resource.data.pastorId + '_' + request.resource.data.date + '_' + request.resource.data.slot.replace(':', '-');
+          && holdId == request.resource.data.pastorId + '_' + request.resource.data.date + '_' + request.resource.data.slot.replace(':', '-')
+          && existsAfter(bookingPath(orgId, request.resource.data.bookingId))
+          && getAfter(bookingPath(orgId, request.resource.data.bookingId)).data.holdId == holdId
+          && getAfter(bookingPath(orgId, request.resource.data.bookingId)).data.pastorId == request.resource.data.pastorId
+          && getAfter(bookingPath(orgId, request.resource.data.bookingId)).data.date == request.resource.data.date
+          && getAfter(bookingPath(orgId, request.resource.data.bookingId)).data.slot == request.resource.data.slot
+          && getAfter(bookingPath(orgId, request.resource.data.bookingId)).data.status == 'pending';
         allow update: if resource.data.status == 'pending'
           && request.resource.data.status == 'confirmed'
           && isValidHold(orgId, request.resource.data)
           && areImmutableFieldsUnchanged(['pastorId', 'date', 'slot', 'bookingId'])
           && holdMatchesBooking(orgId, holdId)
-          && get(bookingPath(orgId, resource.data.bookingId)).data.status == 'confirmed'
+          && getAfter(bookingPath(orgId, resource.data.bookingId)).data.status == 'confirmed'
           && (
             (isPastorAccount(orgId) && resource.data.pastorId == memberData(orgId).pastorId)
             || isSecretary(orgId)
           );
         allow delete: if (
             holdMatchesBooking(orgId, holdId)
-            && get(bookingPath(orgId, resource.data.bookingId)).data.status == 'declined'
+            && getAfter(bookingPath(orgId, resource.data.bookingId)).data.status == 'declined'
             && (
               (isPastorAccount(orgId) && resource.data.pastorId == memberData(orgId).pastorId)
               || isSecretary(orgId)
@@ -529,9 +555,9 @@ service cloud.firestore {
           && request.resource.data.scheduledFor < request.time + duration.value(90, 'd')
           && exists(pastorPath(orgId, request.resource.data.pastorId))
           && get(pastorPath(orgId, request.resource.data.pastorId)).data.active == true
-          && exists(holdPath(orgId, request.resource.data.holdId))
-          && get(holdPath(orgId, request.resource.data.holdId)).data.bookingId == bookingId
-          && get(holdPath(orgId, request.resource.data.holdId)).data.pastorId == request.resource.data.pastorId
+          && existsAfter(holdPath(orgId, request.resource.data.holdId))
+          && getAfter(holdPath(orgId, request.resource.data.holdId)).data.bookingId == bookingId
+          && getAfter(holdPath(orgId, request.resource.data.holdId)).data.pastorId == request.resource.data.pastorId
           && slotFitsSchedule(orgId, request.resource.data);
         allow update: if (
             (isPastorAccount(orgId) && resource.data.pastorId == memberData(orgId).pastorId)
@@ -633,12 +659,13 @@ service cloud.firestore {
             isAuthenticated()
             && emailKey == emailId()
             && resource.data.uid == null
+            && resource.data.status == 'invited'
             && resource.data.email == emailId()
             && request.resource.data.uid == request.auth.uid
             && request.resource.data.status == 'active'
             && isValidMember(orgId, request.resource.data, emailKey)
             && areImmutableFieldsUnchanged(['email', 'name', 'role', 'pastorId'])
-          ) || canRenameOwnProfile(orgId, emailKey);
+          ) || canRenameOwnProfile(orgId, emailKey) || canManageMemberUpdate(orgId, emailKey);
         allow delete: if false;
       }
     }

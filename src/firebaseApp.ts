@@ -5,6 +5,7 @@ import {
   EmailAuthProvider,
   getAuth,
   reauthenticateWithCredential,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
@@ -43,6 +44,10 @@ function authCode(error: unknown) {
 
 export async function signInWithPassword(email: string, password: string) {
   await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password)
+}
+
+export async function resetStaffPassword(email: string) {
+  await sendPasswordResetEmail(auth, email.trim().toLowerCase())
 }
 
 export async function changeOwnPassword(currentPassword: string, nextPassword: string) {

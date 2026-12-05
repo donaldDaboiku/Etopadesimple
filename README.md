@@ -50,7 +50,7 @@ The production values live in `.env.production.local`, which is not committed. L
 ```bash
 npx -y firebase-tools@latest login:add donalddaboiku@gmail.com
 npm run build
-npx -y firebase-tools@latest deploy --only hosting,firestore:rules,auth --project etopade
+npx -y firebase-tools@latest deploy --only hosting,firestore,auth --project etopade
 ```
 
 Create the first super admin after Auth and Firestore are deployed. Use a real email and a password that is not committed:
